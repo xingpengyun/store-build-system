@@ -50,6 +50,16 @@ window.Pages.tasks = (function () {
     return /已开业|正式开业/.test(base);
   }
 
+  /* 「建档资料」这类建档任务：点完成前先问建档提交时间，写进 store.buildDate。
+     清单是用户自己维护的，标题可能写成「建档资料」「建档提交」「提交建档」，
+     也可能落在「资料/建档」这一格 —— 都认。普通任务照原流程走。 */
+  function isBuildDocTask(task) {
+    if (!task) return false;
+    var title = String(task.title || '').replace(/[\s?？!！。、,，:：·]/g, '');
+    if (/建档资料|资料建档|建档提交|提交建档|建档时间|建档日期/.test(title)) return true;
+    return false;
+  }
+
   function statOfTasks(list) {
     var open = 0, late = 0, done = 0;
     list.forEach(function (t) {
@@ -1765,6 +1775,7 @@ window.Pages.tasks = (function () {
            编辑门店里的「计划开业日期」就是同一个字段，打开就能看到同步结果。
            取消 = 什么都不做（任务不置为已完成），不填日期也不许蒙混过关。 */
         var openedStore = isOpeningTask(task) ? S.storeById(task.storeId) : null;
+        var buildStore = !openedStore && isBuildDocTask(task) ? S.storeById(task.storeId) : null;
         if (openedStore) {
           UI.askFinalOpenDate({
             storeName: openedStore.name,
@@ -1773,6 +1784,20 @@ window.Pages.tasks = (function () {
             onSave: function (date) {
               S.updateStore(openedStore.id, { openDate: date });
               UI.toast('最终开业时间 ' + date + ' 已同步到计划开业日期', 'success');
+              playComplete(el, task);
+            }
+          });
+        } else if (buildStore) {
+          /* 建档资料类任务：先问「建档提交时间」，存进同一家店的 buildDate，
+             门店详情弹窗里的「建档提交时间」就是读这个字段，保存后当场能看到。
+             取消 = 什么都不做（任务不置为已完成），不填日期不许蒙混过关。 */
+          UI.askBuildDate({
+            storeName: buildStore.name,
+            value: buildStore.buildDate || '',
+            note: '「' + task.title + '」会在保存这条日期后标记为已完成。',
+            onSave: function (date) {
+              S.updateStore(buildStore.id, { buildDate: date });
+              UI.toast('建档提交时间 ' + date + ' 已同步到门店详情', 'success');
               playComplete(el, task);
             }
           });

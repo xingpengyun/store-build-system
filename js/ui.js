@@ -324,7 +324,7 @@ window.UI = (function () {
      换新版本号 = 所有图片 URL 一起换，旧缓存自然绕开。
      以后**补图、换图都必须改这里**，否则只有清缓存的人能看到新图。 */
   /* z236：升一版，绕开浏览器 / CDN 可能缓存下来的旧 404（注释里那个老坑） */
-  var ART_VER = '20261112z288';
+  var ART_VER = '20261112z289';
 
   /* 图片加载失败时的兜底：把圆换成「品牌色 + 姓氏首字」。
      没有兜底的话，图挂了圆里就是空的（背景色是浅色底），用户看到的就是「头像消失」。
@@ -622,6 +622,49 @@ window.UI = (function () {
           var v = input ? String(input.value || '').trim() : '';
           if (!v) {
             toast('请先选择最终开业日期', 'error');
+            if (input) input.focus();
+            return;
+          }
+          close();
+          if (o.onSave) o.onSave(v);
+        };
+        if (input) setTimeout(function () { try { input.focus(); } catch (e) {} }, 30);
+      }
+    });
+  }
+
+  /* ---------------- 「建档资料」→ 填建档提交时间 ----------------
+     任务页点「建档资料」的完成 → 弹这个框选日期，写进 store.buildDate；
+     门店详情里的「建档提交时间」用的就是同一个字段。
+     UI 只收日期，写回由调用方的 onSave 决定。stack:true 保证能叠在其它弹窗上。 */
+  function askBuildDate(opts) {
+    var o = opts || {};
+    var cur = o.value || U.today();
+    return modal({
+      stack: true,
+      title: '建档提交时间',
+      sub: o.storeName || '',
+      body:
+        '<div class="field">' +
+          '<label>提交日期 <span class="field-sub">提交建档那天</span></label>' +
+          '<input class="input" type="date" data-build-date value="' + U.esc(cur) + '" />' +
+        '</div>' +
+        '<div class="field-hint" style="margin-top:2px">' +
+          '保存后「门店详情 → 建档提交时间」会同步成这一天。' +
+        '</div>' +
+        (o.note
+          ? '<div class="field-hint" style="margin-top:8px">' + U.esc(o.note) + '</div>'
+          : ''),
+      footer:
+        '<button class="btn" data-build-cancel>取消</button>' +
+        '<button class="btn btn-primary" data-build-save>保存并同步</button>',
+      onMount: function (rootEl, close) {
+        var input = rootEl.querySelector('[data-build-date]');
+        rootEl.querySelector('[data-build-cancel]').onclick = close;
+        rootEl.querySelector('[data-build-save]').onclick = function () {
+          var v = input ? String(input.value || '').trim() : '';
+          if (!v) {
+            toast('请先选择建档提交日期', 'error');
             if (input) input.focus();
             return;
           }
@@ -1189,6 +1232,7 @@ window.UI = (function () {
     closeModal: closeModal,
     confirm: confirm,
     askFinalOpenDate: askFinalOpenDate,
+    askBuildDate: askBuildDate,
     welcome: welcome,
     pager: pager,
     formValue: formValue,
