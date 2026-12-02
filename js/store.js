@@ -3775,7 +3775,9 @@ window.Store = (function () {
        别又像 2026-10-24 那次一样把阶段 / 清单 / 物料一起清掉。
        只有文件里「明确没这个键」才保留；文件里写着空数组代表你就是想清空。 */
     if (prevSettings && state.settings) {
-      ['stages', 'stageSubs', 'taskTemplates', 'arrivalItems', 'leadDays'].forEach(function (k) {
+      /* z290：memberArt 也要留 —— 头像存在 settings.memberArt，备份文件没带时
+         若不清掉它，导入后头像就全回退默认（用户看到的「换电脑后头像变了」）。 */
+      ['stages', 'stageSubs', 'taskTemplates', 'arrivalItems', 'leadDays', 'memberArt'].forEach(function (k) {
         if (state.settings[k] === undefined && prevSettings[k] !== undefined) {
           state.settings[k] = prevSettings[k];
         }

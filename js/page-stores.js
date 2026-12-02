@@ -615,10 +615,13 @@ window.Pages.stores = (function () {
         '<div class="d-item"><div class="d-label">风险等级</div><div class="d-val">' + UI.riskBadge(store.risk) + '</div></div>' +
         '<div class="d-item"><div class="d-label">省份</div><div class="d-val">' + U.esc(store.province || '—') + '</div></div>' +
         '<div class="d-item"><div class="d-label">负责人</div><div class="d-val">' + U.esc(owner ? owner.name : '未指派') + '</div></div>' +
-        '<div class="d-item"><div class="d-label">计划开业</div><div class="d-val mono">' + (store.openDate
-          ? store.openDate + ' <span class="dim" style="font-weight:400">（' +
-            (days >= 0 ? '还剩 ' + days + ' 天' : '已过 ' + (-days) + ' 天') + '）</span>'
-          : '<span class="dim">未设置（任务只按「开业前 N 天」计，不算逾期）</span>') + '</div></div>' +
+        '<div class="d-item"><div class="d-label">计划开业</div><div class="d-val mono">' + (store.stage === '已开业'
+          ? '<b style="color:var(--ok,#299764)">已开业</b>' + (store.openDate
+              ? ' <span class="dim" style="font-weight:400">（' + store.openDate + '）</span>' : '')
+          : store.openDate
+            ? store.openDate + ' <span class="dim" style="font-weight:400">（' +
+              (days >= 0 ? '还剩 ' + days + ' 天' : '已过 ' + (-days) + ' 天') + '）</span>'
+            : '<span class="dim">未设置（任务只按「开业前 N 天」计，不算逾期）</span>') + '</div></div>' +
         '<div class="d-item"><div class="d-label">建档提交时间</div><div class="d-val mono">' + (store.buildDate
           ? store.buildDate
           : '<span class="dim">未记录</span>') + '</div></div>' +
@@ -970,6 +973,10 @@ window.Pages.stores = (function () {
       province: function () { return U.esc(store.province || '—'); },
       owner: function () { return owner ? U.esc(owner.name) : '<span class="dim">未指派</span>'; },
       openDate: function () {
+        if (store.stage === '已开业') {
+          return '<b style="color:var(--ok,#299764)">已开业</b>' + (store.openDate
+            ? ' <span class="mono dim" style="font-weight:400">' + store.openDate + '</span>' : '');
+        }
         return store.openDate
           ? '<span class="mono">' + store.openDate + '</span> <span class="dim" style="font-weight:400">（' +
             (days >= 0 ? '还剩 ' + days + ' 天' : '已过 ' + (-days) + ' 天') + '）</span>'

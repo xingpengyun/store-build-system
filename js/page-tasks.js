@@ -385,7 +385,10 @@ window.Pages.tasks = (function () {
       return;
     }
 
-    var prev = { status: task.status, stage: store.stage, sub: S.storeSub(store) };
+    var prev = { status: task.status, stage: store.stage, sub: S.storeSub(store), risk: store.risk };
+    /* z290：「是否开业」类任务完成 → 门店直接进「已开业」、风险降为「正常」。
+       放在 completeTask 里集中处理，撤销 / 重开才能一起回退阶段和风险。 */
+    var isOpen = isOpeningTask(task);
     var p = C.stageSplit(task.stage || '');
     var tIdx = stageIndex(p.base);
     var curIdx = stageIndex(C.stageSplit(store.stage).base);
@@ -397,8 +400,14 @@ window.Pages.tasks = (function () {
     function undo(jumped) {
       S.updateTask(task.id, { status: prev.status || 'pending' });
       S.clearGateSub(task.id);
+      if (isOpen && store) {
+        /* 开业任务：阶段和风险一起退回，别留下「任务没完成、店却还是已开业」 */
+        S.updateStore(store.id, { risk: prev.risk || 'normal' });
+        S.setStoreStage(store.id, C.stageSplit(prev.stage).base, prev.sub);
+        S.clearReopenPoint(task.id);
+      }
       /* 相邻格推进过的：撤销时把门店也退回去（门店还停在被推到的格子才退） */
-      if (jumped && store) {
+      else if (jumped && store) {
         var now = C.stageValue(store.stage, S.storeSub(store));
         if (!jumped.to || C.stageSplit(now).base === C.stageSplit(jumped.to).base) {
           S.setStoreStage(store.id, C.stageSplit(prev.stage).base, prev.sub);
@@ -416,15 +425,25 @@ window.Pages.tasks = (function () {
       if (branch) S.setGateSub(task.id, C.stageValue(p.base, branch));
       else S.clearGateSub(task.id);
 
+      /* z290：开业确认任务 → 阶段落「已开业」、风险降「正常」。
+         openDate 已在弹窗保存时写入，这里只管阶段 + 风险，并记下回退点给撤销 / 重开用。 */
+      if (isOpen) {
+        var fromStage = C.stageValue(store.stage, S.storeSub(store));
+        S.updateStore(store.id, { stage: '已开业', risk: 'normal' });
+        S.setStoreStage(store.id, '已开业', '');
+        S.setReopenPoint(task.id, fromStage, '已开业');
+      }
       /* 相邻格：落点就是下一格，门店推进；若后面还有连续已完成的格也一并越过去
          （首批已做 → 建档资料，而建档/到货都已提前完成 → 直接落到发货阶段） */
-      if (adjacent) {
+      else if (adjacent) {
         jumped = S.advanceStore(store.id);
         if (jumped) S.setReopenPoint(task.id, jumped.from, jumped.to);
       }
 
       var msg;
-      if (jumped) {
+      if (isOpen) {
+        msg = '「' + task.title + '」已完成 · 门店已开业，风险降为「正常」';
+      } else if (jumped) {
         msg = '「' + task.title + '」已完成 · 门店进到「' + C.stageLabel(jumped.to) + '」' +
           (jumped.skipped.length > 1 ? '（越过 ' + jumped.skipped.length + ' 格）' : '');
       } else if (ahead) {
@@ -438,13 +457,13 @@ window.Pages.tasks = (function () {
 
       UI.toast(msg, 'success', { action: { label: '撤销', onClick: function () { undo(jumped); } } });
 
-      if (jumped) {
+      if (jumped || isOpen) {
         UI.stagePop({
           store: (S.storeById(store.id) || store).name,
-          from: C.stageLabel(jumped.from),
-          to: C.stageLabel(jumped.to),
+          from: C.stageLabel(jumped ? jumped.from : fromStage),
+          to: C.stageLabel(jumped ? jumped.to : '已开业'),
           note: '「' + task.title + '」已完成' +
-            (jumped.skipped.length > 1 ? ' · 越过 ' + jumped.skipped.length + ' 格' : '')
+            (jumped && jumped.skipped.length > 1 ? ' · 越过 ' + jumped.skipped.length + ' 格' : '')
         });
 
         /* 门店阶段变了：左侧还筛着旧阶段的话，这家店会当场从列表消失（看着像被删了），

@@ -296,10 +296,31 @@ window.UI = (function () {
      这里给「没配过」的成员按姓名稳定分配一张默认 3D 头像，所有页面一起生效；
      同时留一个显式标记，让人仍然可以主动选「不用头像」。 */
   var ART_NO = 'none';
-  var DEFAULT_ART_KEYS = [];
-  ART_GROUPS.forEach(function (g) {
-    g.keys.forEach(function (k) { if (ART[k] && ART[k].img) DEFAULT_ART_KEYS.push(k); });
-  });
+  /* 默认头像的候选表必须「冻结」：绝不能再从 ART_GROUPS 派生。
+     ART_GROUPS 是选择器，会随版本下架旧头像（z285 下架了 16 张 3D），
+     一旦拿它算默认，没配过 key 的成员换版本 / 换电脑就会换脸 —— 用户说的「头像又变了」。
+     这份表只增不改：新加头像可以追加进来，已下架的照样留着（ART 总表里都在、图也还在），
+     这样同一个名字在任何版本、任何电脑上算出来的默认头像都完全一致。 */
+  var DEFAULT_ART_KEYS = [
+    /* 圣诞节 */
+    'd_x_tree', 'd_x_snowman', 'd_x_santa', 'd_x_reindeer', 'd_x_gift', 'd_x_bell',
+    /* 像素风 */
+    'p_glasses', 'p_longhair', 'p_cat', 'p_shiba', 'p_panda', 'p_santa', 'p_snowman', 'p_tree',
+    /* 动漫 */
+    'a_pinkbob', 'a_bluecap', 'a_bluepony', 'a_catgirl', 'a_redspiky', 'a_glassboy',
+    'a_blondetwin', 'a_purpletip', 'a_pinklong', 'a_tealbuns', 'a_browntwin', 'a_bigglasses',
+    'a_mintcap', 'a_blondshort', 'a_redribbon', 'a_blacklong', 'a_blackspiky', 'a_navycap',
+    'a_greencap', 'a_redtwin', 'a_purplecap', 'a_redlong', 'a_headband', 'a_redcap',
+    /* 日漫角色 */
+    'ch_naruto', 'ch_sasuke', 'ch_kakashi', 'ch_luffy', 'ch_zoro', 'ch_nami', 'ch_goku',
+    'ch_vegeta', 'ch_conan', 'ch_shinchan', 'ch_miku', 'ch_sakuragi', 'ch_gintoki',
+    'ch_tanjiro', 'ch_nezuko', 'ch_anya', 'ch_gojo', 'ch_ichigo',
+    /* 早期 3D（z285 从选择器下架，但历史默认可能分到过，必须留住保证老用户不换脸） */
+    'd_glasses', 'd_longhair', 'd_ponytail', 'd_beard',
+    'd_cat', 'd_panda', 'd_shiba', 'd_fox', 'd_rabbit', 'd_bear',
+    'd_pig', 'd_frog', 'd_chick', 'd_koala', 'd_tiger', 'd_penguin',
+    'd_pumpkin', 'd_ghost', 'd_witch', 'd_blackcat', 'd_bat', 'd_skull'
+  ].filter(function (k) { return !!(ART[k] && ART[k].img); });
   /* 稳定 hash：同一个名字永远同一张，换电脑 / 清缓存 / 成员重排都不会变，
      也不会出现「全员一张脸」。 */
   function defaultArt(name) {
