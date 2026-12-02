@@ -243,7 +243,14 @@ window.UI = (function () {
     ch_nezuko:   { name: '祢豆子',   file: 'ch_nezuko.webp',   bg: '#FFF0F3' },
     ch_anya:     { name: '阿尼亚',   file: 'ch_anya.webp',     bg: '#F3EEFF' },
     ch_gojo:     { name: '五条悟',   file: 'ch_gojo.webp',     bg: '#EAF0FA' },
-    ch_ichigo:   { name: '黑崎一护', file: 'ch_ichigo.webp',   bg: '#FFF0E6' }
+    ch_ichigo:   { name: '黑崎一护', file: 'ch_ichigo.webp',   bg: '#FFF0E6' },
+    /* z291 补齐之前因 ImageGen 限流没做完的 6 个角色（同系列 Q 版扁平 2D，透明 WebP）。 */
+    ch_kogoro:   { name: '毛利小五郎', file: 'ch_kogoro.webp',   bg: '#F6F0E2' },
+    ch_haibara:  { name: '灰原哀',   file: 'ch_haibara.webp',  bg: '#F7EEE6' },
+    ch_sanji:    { name: '山治',     file: 'ch_sanji.webp',    bg: '#F5EFE9' },
+    ch_robin:    { name: '罗宾',     file: 'ch_robin.webp',    bg: '#F2EDE9' },
+    ch_tsunade:  { name: '纲手',     file: 'ch_tsunade.webp',  bg: '#FFF0E4' },
+    ch_jiraiya:  { name: '自来也',   file: 'ch_jiraiya.webp',  bg: '#F1EBE0' }
   };
   Object.keys(ART_CHARA).forEach(function (k) {
     ART[k] = { name: ART_CHARA[k].name, bg: ART_CHARA[k].bg, img: ART_CHARA[k].file };
@@ -299,8 +306,11 @@ window.UI = (function () {
   /* 默认头像的候选表必须「冻结」：绝不能再从 ART_GROUPS 派生。
      ART_GROUPS 是选择器，会随版本下架旧头像（z285 下架了 16 张 3D），
      一旦拿它算默认，没配过 key 的成员换版本 / 换电脑就会换脸 —— 用户说的「头像又变了」。
-     这份表只增不改：新加头像可以追加进来，已下架的照样留着（ART 总表里都在、图也还在），
-     这样同一个名字在任何版本、任何电脑上算出来的默认头像都完全一致。 */
+     这份表只增不改：已下架的照样留着（ART 总表里都在、图也还在），
+     这样同一个名字在任何版本、任何电脑上算出来的默认头像都完全一致。
+     ⚠ z291 起更严格：分配用 hash % 数组长度，**往表里追加任何 key 都会让全员换脸**。
+     所以新增头像（如 z291 补的 6 个日漫角色）只放进 ART_GROUPS 供手动选择，
+     一律不进这张默认分配表 —— 这才是真正的「冻结」。 */
   var DEFAULT_ART_KEYS = [
     /* 圣诞节 */
     'd_x_tree', 'd_x_snowman', 'd_x_santa', 'd_x_reindeer', 'd_x_gift', 'd_x_bell',
@@ -344,8 +354,9 @@ window.UI = (function () {
      表现就是「换台电脑登录，所有头像都没了」。
      换新版本号 = 所有图片 URL 一起换，旧缓存自然绕开。
      以后**补图、换图都必须改这里**，否则只有清缓存的人能看到新图。 */
-  /* z236：升一版，绕开浏览器 / CDN 可能缓存下来的旧 404（注释里那个老坑） */
-  var ART_VER = '20261030z167';
+  /* z236：升一版，绕开浏览器 / CDN 可能缓存下来的旧 404（注释里那个老坑）
+     z291：补了 6 张日漫角色图，素材有更新 → 按老规矩升版本，让新图 CDN 立刻生效。 */
+  var ART_VER = '20261202z291';
 
   /* 图片加载失败时的兜底：把圆换成「品牌色 + 姓氏首字」。
      没有兜底的话，图挂了圆里就是空的（背景色是浅色底），用户看到的就是「头像消失」。
