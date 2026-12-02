@@ -69,6 +69,84 @@ window.Store = (function () {
     cacheTimer = setTimeout(writeCacheNow, 260);
   }
 
+  /* ================= 头像写入缓冲（z294：修复「换了头像刷新又变回去」） =================
+     根因：setMemberArt 改完内存就返回，头像独立行（云端权威）是异步写的；
+     用户换完立刻刷新，或自动同步在写入落地前拉了一次，都会拿云端那份旧值
+     盖回内存 —— 看到的头像就「变回去了」。更糟的是旧权威行里没这个人时，
+     artKeyFor('') 会走默认头像兜底，显示一张「我从没换过」的脸。
+
+     做法：换头像时同步把 {成员id: key} 落到一个独立 localStorage key（不等 260ms
+     的整包缓存），作为「本地已经改、但云端可能还没确认」的缓冲。
+       · 下拉数据（启动 load / 自动同步 syncOnce）后，用缓冲里的值盖回云端旧值；
+       · 头像独立行写成功后，确认缓冲里的 key 已经落地，才清掉这一条；
+       · 缓冲超过 30 秒视为过期丢弃，避免某次写失败把界面永久钉住。
+     只动本地缓存，不新增云端字段、不改表结构。 */
+  var ART_PENDING_KEY = 'shopbuild.artPending.v1';
+  var ART_PENDING_TTL = 30000;
+
+  function readArtPending() {
+    try {
+      var raw = localStorage.getItem(ART_PENDING_KEY);
+      if (!raw) return {};
+      var o = JSON.parse(raw);
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+      var now = Date.now(), out = {};
+      Object.keys(o).forEach(function (id) {
+        var e = o[id];
+        /* 新格式：{k, t}；兼容早期只存了 key 字符串的情况 */
+        var key = (e && typeof e === 'object') ? e.k : e;
+        var ts = (e && typeof e === 'object' && e.t) || 0;
+        if (key && (!ts || now - ts < ART_PENDING_TTL)) out[id] = key;
+      });
+      return out;
+    } catch (e) { return {}; }
+  }
+
+  function writeArtPending(map) {
+    try {
+      var keys = Object.keys(map || {});
+      if (!keys.length) { localStorage.removeItem(ART_PENDING_KEY); return; }
+      var now = Date.now(), o = {};
+      keys.forEach(function (id) { o[id] = { k: map[id], t: now }; });
+      localStorage.setItem(ART_PENDING_KEY, JSON.stringify(o));
+    } catch (e) { /* localStorage 满/禁用：降级为没有缓冲，不影响主流程 */ }
+  }
+
+  function setArtPending(id, key) {
+    var p = readArtPending();
+    p[id] = key;
+    writeArtPending(p);
+  }
+
+  function clearArtPending(id, key) {
+    var p = readArtPending();
+    /* 只有缓冲里的值和刚写成功的值一致才清 —— 期间又改过一次的话别误清 */
+    if (!Object.prototype.hasOwnProperty.call(p, id)) return;
+    if (key != null && p[id] !== key) return;
+    delete p[id];
+    writeArtPending(p);
+  }
+
+  /* 把未确认的本地头像盖回刚拉取的数据；返回是否有改动，供调用方决定是否重推云端。 */
+  function applyArtPending(data) {
+    var p = readArtPending();
+    var ids = Object.keys(p);
+    if (!ids.length || !data || !data.settings) return false;
+    var map = data.settings.memberArt;
+    if (!map || typeof map !== 'object' || Array.isArray(map)) map = data.settings.memberArt = {};
+    var changed = false;
+    ids.forEach(function (id) {
+      if (map[id] === p[id]) { clearArtPending(id, p[id]); return; }  /* 云端已经是新值 */
+      if (!data.members.some(function (m) { return m.id === id; })) { clearArtPending(id); return; }
+      map[id] = p[id];
+      changed = true;
+    });
+    if (changed) {
+      data.members.forEach(function (m) { if (p[m.id]) m.animal = p[m.id]; });
+    }
+    return changed;
+  }
+
   /* 关页面 / 切走之前一定把排队的写盘落下去，顺手把还没发的改动推出去 */
   if (typeof window !== 'undefined' && window.addEventListener) {
     var flushAllOnExit = function () {
@@ -851,7 +929,7 @@ window.Store = (function () {
 
   /* z237：头像单独写一行，跟整包配置互不干扰。
      写成功就换票据，别的电脑下一轮同步能立刻拿到；失败进队列，联网后补发。 */
-  function saveArtMap(map) {
+  function saveArtMap(map, onSaved) {
     if (!window.Cloud || !window.Cloud.saveMemberArt) return Promise.resolve(false);
     var value = JSON.stringify(map || {});
     artSending++;
@@ -862,6 +940,8 @@ window.Store = (function () {
         online = true;
         if (window.UI) UI.toast('已恢复云端连接', 'success');
       }
+      /* z294：写成功后才清本地缓冲；失败（进队列）时保留，等补发成功再清。 */
+      if (typeof onSaved === 'function') onSaved();
       return true;
     }).catch(function (e) {
       artSending--;
@@ -971,6 +1051,17 @@ window.Store = (function () {
       /* 先把待发送队列里的改动贴回云端数据上，再判断"是不是空系统"：
          否则断网时新建的门店，会因为云端还没收到而被当成空系统处理掉。 */
       applyPending(data);
+      /* z294：换完头像立刻刷新 / 独立行还没落地时，用本地缓冲把新头像盖回云端旧值，
+         并重新推一次独立行（normalize 之后 state 里已是新值）。 */
+      if (applyArtPending(data)) {
+        /* 重推成功后清掉这批 pending（传快照，别传引用：写入期间可能又改了） */
+        var pSnap = readArtPending();
+        try {
+          saveArtMap(data.settings.memberArt, function () {
+            Object.keys(pSnap).forEach(function (id) { clearArtPending(id, pSnap[id]); });
+          }).catch(function () {});
+        } catch (e) {}
+      }
       var remoteEmpty = !data.stores.length && !data.tasks.length && !data.members.length;
 
       if (remoteEmpty) {
@@ -1025,6 +1116,7 @@ window.Store = (function () {
       lastError = e.message || String(e);
       var local = readLocal();
       if (local) {
+        applyArtPending(local);   /* z294：离线也认本地缓冲，别让旧缓存盖掉刚换的头像 */
         state = normalized(local);
         alignTaskOwners(false);   /* 离线只纠正内存，不往队列里灌东西 */
         return { imported: 0, seeded: false, offline: true };
@@ -1118,6 +1210,16 @@ window.Store = (function () {
         lastFullAt = Date.now();
         markCloudUp();               /* 全量拉成功 = 云端通，顺手摘离线横幅 */
         applyPending(data);          /* 待发送的改动先贴回去，别被同步冲掉 */
+        /* z294：自动同步拉回的头像可能是「刚换、云端还没确认」的旧值，
+           用本地缓冲盖回去并重推，别让界面上的头像又跳回去。 */
+        if (applyArtPending(data)) {
+          var pSnap = readArtPending();
+          try {
+            saveArtMap(data.settings.memberArt, function () {
+              Object.keys(pSnap).forEach(function (id) { clearArtPending(id, pSnap[id]); });
+            }).catch(function () {});
+          } catch (e) {}
+        }
         var next = normalized(data);
         var nextStamp = fingerprintOf(next);
         if (nextStamp === syncLastStamp) return;
@@ -2027,9 +2129,13 @@ window.Store = (function () {
        以前两者都是 delete，配置一被清空就全变首字，用户看到的就是「头像都没了」。 */
     map[id] = key || artNo;
     state.settings.memberArt = map;
+    /* z294：先同步落一份「本地已改」缓冲。整包缓存有 260ms 延时、云端独立行是异步写，
+       换完立刻刷新 / 自动同步抢在写入落地前拉取，都会把新值冲掉。
+       这份缓冲不依赖网络，刷新后一定在，用于把新头像盖回云端旧值。 */
+    setArtPending(id, map[id]);
     /* z237：先立刻写独立行（权威，改完就上云），再异步同步整包镜像给旧版本。
        只靠 pushSettings 的 160ms 窗口会被自动同步撞上，出现「换完又变回去」。 */
-    saveArtMap(map);
+    saveArtMap(map, function () { clearArtPending(id, map[id]); });
     pushSettings();
     cacheLocal();
     var m = memberById(id);
